@@ -342,14 +342,6 @@ fun StyleTagLibraryScreen(
                     busy = false
                 }
             },
-            onUnlink = { chunkId ->
-                busy = true
-                coroutineScope.launch {
-                    vm.unlinkChunkTag(chunkId, tag.id).join()
-                    chunks = vm.chunksUsing(tag.id)
-                    busy = false
-                }
-            },
             onDelete = { chunkId ->
                 busy = true
                 coroutineScope.launch {

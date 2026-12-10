@@ -381,7 +381,6 @@ internal fun StyleTagUsageDialog(
     defaultProfileId: Long = 0L,
     busy: Boolean = false,
     onAdd: (text: String, profileId: Long) -> Unit = { _, _ -> },
-    onUnlink: (chunkId: Long) -> Unit = {},
     onDelete: (chunkId: Long) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -432,9 +431,6 @@ internal fun StyleTagUsageDialog(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("第 ${chunk.chunkIndex + 1} 段", Modifier.weight(1f), color = palette.accent,
                                             fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-                                        IconButton(onClick = { onUnlink(chunk.id) }, enabled = !busy) {
-                                            Icon(Icons.Filled.Close, "解除关联", Modifier.size(16.dp), tint = palette.secondary)
-                                        }
                                         IconButton(onClick = { pendingDelete = chunk }, enabled = !busy) {
                                             Icon(Icons.Outlined.DeleteOutline, "删除片段", Modifier.size(16.dp), tint = palette.secondary)
                                         }
