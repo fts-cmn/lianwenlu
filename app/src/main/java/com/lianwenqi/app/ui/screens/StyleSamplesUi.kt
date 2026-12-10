@@ -313,7 +313,7 @@ internal fun ImportSampleDialog(
             supportingText = { Text("${text.length} 字符", fontSize = 10.sp, color = palette.secondary) },
             modifier = Modifier.fillMaxWidth().testTag("style-sample-text"), shape = shape, colors = fieldColors
         )
-        SampleInfo("样本按约 200 字、优先句末标点切片并生成向量。" +
+        SampleInfo("样本按约 5000 字、优先句末标点切片。" +
             if (targetProfileName == null) "导入后为「未绑定 / 未分析」，可稍后绑定档案。"
             else "导入后自动绑定「$targetProfileName」，标签可稍后分析。", palette)
     }

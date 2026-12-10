@@ -38,6 +38,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lianwenqi.app.data.StyleTagRules
+import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleTag
 import com.lianwenqi.app.data.entity.StyleTagSource
@@ -371,15 +374,27 @@ internal fun TagEditDialog(
 
 /** 按需加载的样本片段列表；长列表使用 LazyColumn，原文可完整滚动阅读。 */
 @Composable
-internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?, onDismiss: () -> Unit) {
+internal fun StyleTagUsageDialog(
+    tag: StyleTag,
+    chunks: List<StyleSampleChunk>?,
+    profiles: List<StyleProfile> = emptyList(),
+    defaultProfileId: Long = 0L,
+    busy: Boolean = false,
+    onAdd: (text: String, profileId: Long) -> Unit = { _, _ -> },
+    onUnlink: (chunkId: Long) -> Unit = {},
+    onDelete: (chunkId: Long) -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val palette = rememberStyleSettingsPalette()
+    var showAdd by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<StyleSampleChunk?>(null) }
     AlertDialog(
         modifier = Modifier.testTag("style-tag-usage-dialog"),
         onDismissRequest = onDismiss, containerColor = palette.card, shape = RoundedCornerShape(16.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 TagLibraryIcon(Icons.Outlined.Description, palette)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("标签使用片段", color = palette.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(tag.name, color = palette.accent, fontSize = 12.sp, lineHeight = 18.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -387,28 +402,45 @@ internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?,
             }
         },
         text = {
-            when {
-                chunks == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = palette.accent, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("正在读取片段…", color = palette.secondary, fontSize = 12.sp)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(onClick = { showAdd = true }, enabled = !busy) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("添加片段", fontSize = 12.sp)
+                    }
                 }
-                chunks.isEmpty() -> Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("还没有片段使用该标签", color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text("分析样本并使用此标签后，相关片段会显示在这里。", color = palette.secondary,
-                        fontSize = 12.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
-                }
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item { Text("共 ${chunks.size} 个片段", color = palette.secondary, fontSize = 11.sp) }
-                    items(chunks, key = { it.id }) { chunk ->
-                        Surface(shape = RoundedCornerShape(10.dp), color = palette.page) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("第 ${chunk.chunkIndex + 1} 段", color = palette.accent, fontSize = 11.sp,
-                                    lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-                                Text(chunk.text, color = palette.title, fontSize = 12.sp, lineHeight = 21.sp)
+                when {
+                    chunks == null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = palette.accent, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("正在读取片段…", color = palette.secondary, fontSize = 12.sp)
+                    }
+                    chunks.isEmpty() -> Column(Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("还没有片段使用该标签", color = palette.title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("点上方「添加片段」粘贴文本，或分析样本后自动生成。", color = palette.secondary,
+                            fontSize = 12.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                    }
+                    else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("共 ${chunks.size} 个片段", color = palette.secondary, fontSize = 11.sp) }
+                        items(chunks, key = { it.id }) { chunk ->
+                            Surface(shape = RoundedCornerShape(10.dp), color = palette.page) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("第 ${chunk.chunkIndex + 1} 段", Modifier.weight(1f), color = palette.accent,
+                                            fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                                        IconButton(onClick = { onUnlink(chunk.id) }, enabled = !busy) {
+                                            Icon(Icons.Filled.Close, "解除关联", Modifier.size(16.dp), tint = palette.secondary)
+                                        }
+                                        IconButton(onClick = { pendingDelete = chunk }, enabled = !busy) {
+                                            Icon(Icons.Outlined.DeleteOutline, "删除片段", Modifier.size(16.dp), tint = palette.secondary)
+                                        }
+                                    }
+                                    Text(chunk.text, color = palette.title, fontSize = 12.sp, lineHeight = 21.sp)
+                                }
                             }
                         }
                     }
@@ -416,6 +448,103 @@ internal fun StyleTagUsageDialog(tag: StyleTag, chunks: List<StyleSampleChunk>?,
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭", color = palette.accent) } }
+    )
+
+    if (showAdd) {
+        TagChunkAddDialog(
+            tagName = tag.name,
+            profiles = profiles,
+            initialProfileId = defaultProfileId,
+            busy = busy,
+            onDismiss = { showAdd = false },
+            onConfirm = { text, profileId ->
+                showAdd = false
+                onAdd(text, profileId)
+            }
+        )
+    }
+
+    pendingDelete?.let { chunk ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除片段") },
+            text = { Text("将删除该片段的全部标签关联和片段本身，此操作不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDelete(chunk.id)
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+        )
+    }
+}
+
+/** 添加片段的弹窗：粘贴文本 + 选归属档案；超过 5000 字仅提示不阻断。 */
+@Composable
+private fun TagChunkAddDialog(
+    tagName: String,
+    profiles: List<StyleProfile>,
+    initialProfileId: Long,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (text: String, profileId: Long) -> Unit
+) {
+    val palette = rememberStyleSettingsPalette()
+    var text by rememberSaveable { mutableStateOf("") }
+    var profileId by rememberSaveable { mutableStateOf(initialProfileId) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val selected = profiles.firstOrNull { it.id == profileId } ?: profiles.firstOrNull()
+    val canConfirm = text.isNotBlank() && selected != null && !busy
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = palette.card, shape = RoundedCornerShape(16.dp),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("添加片段", color = palette.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("挂到「$tagName」标签下", color = palette.accent, fontSize = 12.sp)
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
+                    placeholder = { Text("粘贴一段文字作为文风示例片段…", fontSize = 12.sp) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    colors = tagLibraryFieldColors(palette)
+                )
+                Text(
+                    if (text.length > 5000) "${text.length} 字 · 较长，建议拆分" else "${text.length} 字",
+                    color = palette.secondary, fontSize = 11.sp
+                )
+                Box {
+                    OutlinedButton(onClick = { menuOpen = true }, enabled = profiles.isNotEmpty() && !busy) {
+                        Text(
+                            selected?.let { "归属档案：${it.name}" } ?: "请先创建文风档案",
+                            fontSize = 12.sp
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        profiles.forEach { profile ->
+                            DropdownMenuItem(
+                                text = { Text(profile.name, fontSize = 13.sp) },
+                                onClick = {
+                                    profileId = profile.id
+                                    menuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { selected?.let { onConfirm(text.trim(), it.id) } }, enabled = canConfirm) {
+                Text("添加", color = if (canConfirm) palette.accent else palette.secondary)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = palette.secondary) } }
     )
 }
 

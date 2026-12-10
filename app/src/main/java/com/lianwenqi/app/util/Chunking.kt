@@ -64,7 +64,7 @@ fun chunkChapter(content: String, target: Int = 200, overlap: Int = 30): List<Te
  * - 只有单句本身超过 [target] 时才退化为在逗号等次级标点处拆分；
  * - 不改写、不润色、不总结原文，仅在切片边界做 trim。
  */
-fun chunkStyleSample(content: String, target: Int = 100): List<TextChunk> {
+fun chunkStyleSample(content: String, target: Int = 5000): List<TextChunk> {
     val safeTarget = target.coerceAtLeast(1)
     val paragraphs = content
         .replace("\r\n", "\n")

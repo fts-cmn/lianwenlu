@@ -107,6 +107,15 @@ class StyleSampleChunkingTest {
     }
 
     @Test
+    fun longText_splitsIntoDefault5000CharacterChunks() {
+        val content = "甲".repeat(12_000)
+        val chunks = chunkStyleSample(content)
+        assertEquals(3, chunks.size)
+        chunks.forEach { assertTrue("chunk too long: ${it.text.length}", it.text.length <= 5000) }
+        assertEquals(content, chunks.joinToString("") { it.text })
+    }
+
+    @Test
     fun longParagraph_splitsAtSentenceEndingsWithinTarget() {
         val sentences = listOf(
             "他推开门，雨声一下子涌了进来。",

@@ -116,6 +116,10 @@ interface StyleTagDao {
     @Query("SELECT * FROM style_sample")
     suspend fun getAllSamples(): List<StyleSampleRecord>
 
+    /** 按档案 + 文件名查样本，用于复用「手动片段」容器 */
+    @Query("SELECT * FROM style_sample WHERE styleProfileId = :profileId AND fileName = :fileName LIMIT 1")
+    suspend fun findSampleByFileName(profileId: Long, fileName: String): StyleSampleRecord?
+
     @Insert
     suspend fun insertSample(sample: StyleSampleRecord): Long
 
@@ -150,6 +154,14 @@ interface StyleTagDao {
 
     @Query("DELETE FROM style_sample_chunk WHERE sampleId = :sampleId")
     suspend fun deleteChunksOfSample(sampleId: Long)
+
+    /** 单片段删除（标签关联由 Repository 事务先清理） */
+    @Query("DELETE FROM style_sample_chunk WHERE id = :id")
+    suspend fun deleteChunk(id: Long)
+
+    /** 编辑片段文本 */
+    @Query("UPDATE style_sample_chunk SET text = :text, hash = :hash WHERE id = :id")
+    suspend fun updateChunkText(id: Long, text: String, hash: String)
 
     @Query("SELECT * FROM style_sample_chunk")
     suspend fun allChunks(): List<StyleSampleChunk>

@@ -98,6 +98,7 @@ import com.lianwenqi.app.AppContainer
 import com.lianwenqi.app.R
 import com.lianwenqi.app.data.entity.ChapterSummaryTag
 import com.lianwenqi.app.data.entity.GLOBAL_STYLE_TAG_SCOPE
+import com.lianwenqi.app.data.entity.StyleProfile
 import com.lianwenqi.app.data.entity.StyleSampleChunk
 import com.lianwenqi.app.data.entity.StyleSampleRecord
 import com.lianwenqi.app.data.entity.StyleTag
@@ -118,6 +119,7 @@ import com.lianwenqi.app.ui.components.DeleteConfirmDialog
 import com.lianwenqi.app.ui.components.dialogContentTouchShield
 import com.lianwenqi.app.util.shortHash
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -151,6 +153,10 @@ class StyleTagLibraryViewModel(container: AppContainer, val scope: Long) : ViewM
 
     private val _usageCounts = MutableStateFlow<Map<Long, Int>>(emptyMap())
     val usageCounts: StateFlow<Map<Long, Int>> = _usageCounts.asStateFlow()
+
+    /** 可选的归属档案列表：全局标签库手动加片段时用来选档案 */
+    val profiles: StateFlow<List<StyleProfile>> =
+        styleRepository.observeProfiles().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun dismissMessage() {
         _message.value = null
@@ -191,6 +197,22 @@ class StyleTagLibraryViewModel(container: AppContainer, val scope: Long) : ViewM
     suspend fun chunksUsing(tagId: Long): List<StyleSampleChunk> =
         runCatching { repository.chunksUsingTag(tagId) }.getOrDefault(emptyList())
 
+    /** 手动添加片段并挂到指定标签（source = USER，AI 重新分析不会覆盖） */
+    fun addChunkToTag(tagId: Long, text: String, profileId: Long) = operate {
+        val chunkId = repository.addManualChunk(profileId, text)
+        repository.addChunkTag(chunkId, tagId, StyleTagSource.USER)
+    }
+
+    /** 只解除该片段与该标签的关联，片段保留 */
+    fun unlinkChunkTag(chunkId: Long, tagId: Long) = operate {
+        repository.removeChunkTag(chunkId, tagId)
+    }
+
+    /** 彻底删除片段（连标签关联一起删） */
+    fun deleteChunk(chunkId: Long) = operate {
+        repository.deleteChunk(chunkId)
+    }
+
     suspend fun profileName(): String =
         if (isGlobal) "" else runCatching { styleRepository.getProfile(scope)?.name }.getOrNull().orEmpty()
 
@@ -211,15 +233,13 @@ class StyleTagLibraryViewModel(container: AppContainer, val scope: Long) : ViewM
     fun deleteTagForScope(tagId: Long) =
         if (isGlobal) deleteTag(tagId) else deleteProfileTag(tagId)
 
-    private fun operate(block: suspend () -> Any?) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _message.value = e.message ?: "操作失败"
-            }
+    private fun operate(block: suspend () -> Any?): Job = viewModelScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _message.value = e.message ?: "操作失败"
         }
     }
 }
@@ -237,6 +257,8 @@ fun StyleTagLibraryScreen(
     val tags by vm.tags.collectAsState()
     val message by vm.message.collectAsState()
     val usage by vm.usageCounts.collectAsState()
+    val profiles by vm.profiles.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
 
     var query by rememberSaveable(scope) { mutableStateOf("") }
     var addingTag by rememberSaveable(scope) { mutableStateOf(false) }
@@ -304,8 +326,40 @@ fun StyleTagLibraryScreen(
 
     usageTag?.let { tag ->
         var chunks by remember(tag.id) { mutableStateOf<List<StyleSampleChunk>?>(null) }
+        var busy by remember(tag.id) { mutableStateOf(false) }
         LaunchedEffect(tag.id) { chunks = vm.chunksUsing(tag.id) }
-        StyleTagUsageDialog(tag = tag, chunks = chunks, onDismiss = { usageTag = null })
+        StyleTagUsageDialog(
+            tag = tag,
+            chunks = chunks,
+            profiles = profiles,
+            defaultProfileId = profiles.firstOrNull()?.id ?: 0L,
+            busy = busy,
+            onAdd = { text, profileId ->
+                busy = true
+                coroutineScope.launch {
+                    vm.addChunkToTag(tag.id, text, profileId).join()
+                    chunks = vm.chunksUsing(tag.id)
+                    busy = false
+                }
+            },
+            onUnlink = { chunkId ->
+                busy = true
+                coroutineScope.launch {
+                    vm.unlinkChunkTag(chunkId, tag.id).join()
+                    chunks = vm.chunksUsing(tag.id)
+                    busy = false
+                }
+            },
+            onDelete = { chunkId ->
+                busy = true
+                coroutineScope.launch {
+                    vm.deleteChunk(chunkId).join()
+                    chunks = vm.chunksUsing(tag.id)
+                    busy = false
+                }
+            },
+            onDismiss = { usageTag = null }
+        )
     }
 
     message?.let {

@@ -171,6 +171,6 @@ class StyleSampleRetriever internal constructor(
         const val MAX_HITS = 5
 
         /** 单次注入样本的总字数上限 */
-        const val MAX_SAMPLE_CHARS = 1000
+        const val MAX_SAMPLE_CHARS = 25_000
     }
 }

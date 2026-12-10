@@ -16,7 +16,10 @@ import com.lianwenqi.app.util.shortHash
 import kotlinx.coroutines.flow.Flow
 
 /** 文风样本默认切片目标长度（字）；这是目标值，不是硬性上限 */
-private const val STYLE_SAMPLE_CHUNK_TARGET = 200
+private const val STYLE_SAMPLE_CHUNK_TARGET = 5000
+
+/** 手动片段容器的样本名（每个档案一个） */
+private const val MANUAL_SAMPLE_NAME = "手动片段"
 
 /** 标签名称 / 分类的规范化与校验规则（AI 与用户输入共用，保证去重口径一致） */
 object StyleTagRules {
@@ -358,7 +361,7 @@ class StyleTagRepository(private val db: AppDatabase) {
     /**
      * 导入并切分样本。[profileId] 为 0 时样本默认未绑定（不参与任何档案的 RAG 检索），
      * 之后可在样本管理里再绑定档案；大于 0 时直接归属该档案。
-     * 切片使用文风专用的 [chunkStyleSample]：默认约 200 字、按自然段与句末标点切分、不重叠。
+     * 切片使用文风专用的 [chunkStyleSample]：默认约 5000 字、按自然段与句末标点切分、不重叠。
      * 向量化由调用方注入现有 [com.lianwenqi.app.ai.EmbeddingGateway]，
      * 失败时片段照常保存（vector = null），不阻断导入。
      */
@@ -402,6 +405,54 @@ class StyleTagRepository(private val db: AppDatabase) {
             embed
         )
         return sampleId
+    }
+
+    /**
+     * 手动添加片段：自动复用/创建当前档案的「手动片段」样本容器，
+     * chunkIndex 取该样本当前最大 + 1（表上有 (sampleId, chunkIndex) 唯一索引）。
+     * 只建片段，不建标签关联；调用方随后用 addChunkTag(chunkId, tagId, USER) 挂标签。
+     */
+    suspend fun addManualChunk(profileId: Long, text: String): Long {
+        val body = text.trim()
+        require(body.isNotBlank()) { "片段内容为空" }
+        require(profileId > 0L) { "必须指定归属档案（全局标签库的片段不参与检索）" }
+        require(profileDao.getById(profileId) != null) { "文风档案不存在" }
+        val sample = tagDao.findSampleByFileName(profileId, MANUAL_SAMPLE_NAME)
+            ?: tagDao.getSample(
+                tagDao.insertSample(
+                    StyleSampleRecord(
+                        styleProfileId = profileId,
+                        fileName = MANUAL_SAMPLE_NAME,
+                        format = "手动",
+                        charCount = 0,
+                        status = "SUCCESS"
+                    )
+                )
+            )
+            ?: throw IllegalStateException("创建手动片段容器失败")
+        val chunks = tagDao.chunksOfSample(sample.id)
+        val nextIndex = (chunks.maxOfOrNull { it.chunkIndex } ?: -1) + 1
+        val row = StyleSampleChunk(
+            sampleId = sample.id,
+            styleProfileId = profileId,
+            chunkIndex = nextIndex,
+            text = body,
+            hash = shortHash(body)
+        )
+        return tagDao.insertChunks(listOf(row)).first()
+    }
+
+    /** 彻底删除片段：先删该片段全部标签关联，再删片段本身（事务） */
+    suspend fun deleteChunk(chunkId: Long) = db.withTransaction {
+        tagDao.deleteLinksOfChunk(chunkId)
+        tagDao.deleteChunk(chunkId)
+    }
+
+    /** 编辑片段文本（可选功能） */
+    suspend fun updateChunkText(chunkId: Long, text: String) {
+        val body = text.trim()
+        require(body.isNotBlank()) { "片段内容为空" }
+        tagDao.updateChunkText(chunkId, body, shortHash(body))
     }
 
     /** 对尚未向量化的片段补向量；批量交给现有 Embedding 网关 */
